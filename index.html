@@ -632,8 +632,8 @@ let cachedGeminiKey = "";
 async function geminiKey() {
   if (cachedGeminiKey) return cachedGeminiKey;
   try {
-    const snap = await db.collection("config").doc("gemini").get();
-    if (snap.exists && snap.data().key) cachedGeminiKey = snap.data().key;
+    const snap = await db.collection("config").get();
+    snap.forEach(d => { if (d.data().key) cachedGeminiKey = String(d.data().key).trim(); });
   } catch (e) {}
   if (!cachedGeminiKey) cachedGeminiKey = localStorage.getItem("gemini_key") || "";
   return cachedGeminiKey;
