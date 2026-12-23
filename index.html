@@ -96,6 +96,10 @@ footer{text-align:center;color:var(--muted);font-size:13px;margin-top:24px}
     <input type="text" id="join-code" placeholder="קוד ארוחה, למשל K7P2QX" style="text-transform:uppercase;text-align:center;letter-spacing:2px">
     <button class="shrink" id="btn-join">הצטרף</button>
   </div>
+  <div id="history-area" class="hidden">
+    <h2 style="margin-top:20px">ארוחות קודמות</h2>
+    <div id="history-list"></div>
+  </div>
 </section>
 
 <!-- מסך ארוחה -->
@@ -279,7 +283,33 @@ function computeShares(m) {
 }
 
 /* ---------- תצוגה ---------- */
+function mealHistory() {
+  try { return JSON.parse(localStorage.getItem("bill-split-history") || "[]"); } catch (e) { return []; }
+}
+function rememberMeal() {
+  if (!meal) return;
+  const total = meal.items.reduce((a, i) => a + i.price, 0);
+  let h = mealHistory().filter(x => x.code !== meal.code);
+  h.unshift({ code: meal.code, at: meal.createdAt || Date.now(), total, diners: meal.diners.map(d => d.name) });
+  localStorage.setItem("bill-split-history", JSON.stringify(h.slice(0, 30)));
+}
+function renderHistory() {
+  const h = mealHistory();
+  $("history-area").classList.toggle("hidden", !h.length);
+  const box = $("history-list");
+  box.innerHTML = "";
+  h.forEach(x => {
+    const b = document.createElement("button");
+    b.style.cssText = "display:flex;justify-content:space-between;width:100%;margin:6px 0;text-align:right";
+    const d = new Date(x.at);
+    b.innerHTML = "<span>" + d.toLocaleDateString("he-IL") + " · " + x.code +
+      (x.diners && x.diners.length ? " · " + x.diners.join(", ") : "") + "</span><b>" + money(x.total || 0) + "</b>";
+    b.onclick = () => loadMeal(x.code);
+    box.appendChild(b);
+  });
+}
 function showMeal() {
+  rememberMeal();
   editing = false;
   $("edit-area").classList.add("hidden");
   $("home").classList.add("hidden");
@@ -388,6 +418,7 @@ function render() {
   });
   $("grand-total").textContent = money(calc.grandTotal);
   if (editing) renderEditor();
+  rememberMeal();
 }
 
 /* ---------- פעולות ---------- */
@@ -740,9 +771,11 @@ $("btn-new-meal").onclick = () => {
   history.replaceState(null, "", location.pathname);
   $("meal").classList.add("hidden");
   $("home").classList.remove("hidden");
+  renderHistory();
 };
 
 /* כניסה מקישור שיתוף */
+renderHistory();
 const startCode = new URLSearchParams(location.search).get("meal");
 if (startCode) loadMeal(startCode);
 </script>
