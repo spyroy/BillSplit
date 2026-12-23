@@ -447,6 +447,18 @@ function renderEditor() {
     row.append(name, qty, price, del);
     area.appendChild(row);
   });
+  if (lastOcrText) {
+    const details = document.createElement("details");
+    details.style.marginTop = "12px";
+    const summary = document.createElement("summary");
+    summary.textContent = "מה סריקת הקבלה קראה (טקסט גולמי)";
+    summary.className = "muted";
+    const pre = document.createElement("pre");
+    pre.style.cssText = "white-space:pre-wrap;direction:rtl;text-align:right;font-size:13px;background:var(--sub);border:1px solid var(--border);border-radius:12px;padding:10px;max-height:240px;overflow:auto";
+    pre.textContent = lastOcrText;
+    details.append(summary, pre);
+    area.appendChild(details);
+  }
   const note = document.createElement("p");
   note.className = "muted";
   note.textContent = "המחיר הוא הסכום הכולל של השורה בקבלה.";
@@ -459,56 +471,202 @@ async function addItem(name, qty, price) {
 }
 
 /* ---------- OCR וניתוח קבלה ---------- */
-const SKIP_LINE = /(סה.?כ|סך|total|מע.?מ|vat|טיפ|tip|מזומן|אשראי|עודף|שולם|לתשלום|חשבונית|קבלה|טלפון|תודה|שולחן|מלצר)/i;
+let lastOcrText = "";
+const SKIP_LINE = /(סה.?כ|סך הכל|סכום|total|subtotal|מע.?מ|vat|טיפ|tip|מזומן|אשראי|עודף|שולם|לתשלום|חשבונית|קבלה|טלפון|תודה|שולחן|מלצר|ח\.?פ|עוסק|תאריך|שעה|מספר הזמנה|הנחה|זיכוי|יתרה|כרטיס|אישור|מסעדה|כתובת|רחוב|www\.|@)/i;
+
+function cleanName(s) {
+  return s
+    .replace(/[₪$€]/g, " ")
+    .replace(/ש["״']?ח/g, " ")
+    .replace(/[|\\\/_=+~^<>{}[\]()@#%*!?;:"״'`]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+function nameLooksReal(name) {
+  if (!/[א-תA-Za-z]{2,}/.test(name)) return false;
+  const letters = (name.match(/[א-תA-Za-z]/g) || []).length;
+  const nonSpace = name.replace(/\s/g, "").length;
+  if (!nonSpace || letters / nonSpace < 0.6) return false;
+  const words = name.split(/\s+/).filter(Boolean);
+  const letterWords = words.filter(w => /[א-תA-Za-z]{2,}/.test(w));
+  if (!letterWords.length) return false;
+  // ג'יבריש טיפוסי: הרבה מילים בנות אות אחת, או חזרות מוזרות
+  const single = words.filter(w => w.length === 1).length;
+  if (words.length >= 3 && single / words.length > 0.4) return false;
+  if (/(.)\1{3,}/.test(name)) return false;
+  if (name.length > 60) return false;
+  return true;
+}
 function parseReceipt(text) {
   const items = [];
-  text.split(/\r?\n/).forEach(raw => {
-    const line = raw.replace(/[₪$]/g, " ").replace(/\s+/g, " ").trim();
-    if (line.length < 2 || SKIP_LINE.test(line)) return;
-    const numbers = line.match(/\d+(?:[.,]\d{1,2})?/g);
-    if (!numbers) return;
-    const price = parseFloat(numbers[numbers.length - 1].replace(",", "."));
-    if (!(price > 0) || price > 100000) return;
+  const seen = new Set();
+  (text || "").split(/\r?\n/).forEach(raw => {
+    let line = raw.replace(/\s+/g, " ").trim();
+    if (line.length < 4) return;
+    if (SKIP_LINE.test(line)) return;
+    // תאריך / שעה / טלפון / מספרים ארוכים
+    if (/\d{1,2}[\/\-]\d{1,2}([\/\-]\d{2,4})?/.test(line)) return; if (/\d{1,2}\.\d{1,2}\.\d{2,4}/.test(line)) return;
+    if (/\d{1,2}:\d{2}/.test(line)) return;
+    if (/0\d[\d\- ]{7,}/.test(line)) return;
+    if (/\d{7,}/.test(line.replace(/[.,]/g, ""))) return;
+
+    line = line.replace(/ש["״']?ח/g, " ").replace(/[₪$€]/g, " ");
+    // מחיר: המספר האחרון, קרוב לסוף השורה (אחריו רק סימנים/רווחים)
+    const priceMatch = line.match(/(\d{1,4}(?:[.,]\d{1,2})?)\s*[-–—.:]*\s*$/);
+    if (!priceMatch) return;
+    const priceStr = priceMatch[1];
+    const price = parseFloat(priceStr.replace(",", "."));
+    if (!(price >= 2) || price > 3000) return;
+    // מספר שלם גדול בלי עשרוני חשוד כקוד/שנה, אלא אם סביר כמחיר
+    if (!/[.,]/.test(priceStr) && price > 600) return;
+
+    let rest = line.slice(0, priceMatch.index).trim();
+    // כמות: x2 / 2x / *2 / 2 יח'
     let qty = 1;
-    const qtyMatch = line.match(/(?:^|\s)(\d{1,2})\s*[xX×]\s*/) || line.match(/[xX×]\s*(\d{1,2})(?:\s|$)/);
-    if (qtyMatch) qty = Math.max(1, parseInt(qtyMatch[1], 10) || 1);
-    let name = line
-      .replace(/\d+(?:[.,]\d{1,2})?\s*$/, "")
-      .replace(/(?:^|\s)\d{1,2}\s*[xX×]\s*/, " ")
-      .replace(/[xX×]\s*\d{1,2}(?:\s|$)/, " ")
-      .replace(/^[\d\s.\-–—:]+/, "")
-      .trim();
-    if (!name || !/[א-תA-Za-z]/.test(name)) return;
+    const qm = rest.match(/(?:^|\s)(\d{1,2})\s*[xX×*]\s*/) ||
+               rest.match(/[xX×*]\s*(\d{1,2})(?:\s|$)/) ||
+               rest.match(/(?:^|\s)(\d{1,2})\s*יח/);
+    if (qm) {
+      const q = parseInt(qm[1], 10);
+      if (q >= 1 && q <= 30) qty = q;
+      rest = rest.replace(qm[0], " ");
+    }
+    // הסר מספרים נוספים בסוף (מחיר ליחידה) ובתחילת השורה (קוד פריט)
+    rest = rest.replace(/(\d+(?:[.,]\d{1,2})?\s*)+$/, " ");
+    rest = rest.replace(/^[\d\s.\-–—:#]+/, " ");
+    const name = cleanName(rest);
+    if (!nameLooksReal(name)) return;
+    const key = name + "|" + price;
+    if (seen.has(key)) return;
+    seen.add(key);
     items.push({ id: uid(), name, qty, price });
   });
   return items;
 }
+
+/* עיבוד מקדים: רוחב ~2000, אפור, ניגודיות, חידוד, ואופציונלית בינאריזציה אדפטיבית */
+async function preprocessImage(file, binarize) {
+  const bmp = await createImageBitmap(file);
+  const targetW = 2000;
+  const scale = targetW / bmp.width;
+  const w = Math.round(bmp.width * scale), h = Math.round(bmp.height * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  ctx.drawImage(bmp, 0, 0, w, h);
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  const gray = new Float32Array(w * h);
+  let min = 255, max = 0;
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+    const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    gray[p] = g;
+    if (g < min) min = g;
+    if (g > max) max = g;
+  }
+  // מתיחת ניגודיות לפי אחוזונים גסים (min/max)
+  const range = Math.max(1, max - min);
+  for (let p = 0; p < gray.length; p++) {
+    gray[p] = Math.max(0, Math.min(255, (gray[p] - min) * 255 / range));
+  }
+  // חידוד קל (unsharp פשוט מול שכנים)
+  const src = Float32Array.from(gray);
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const p = y * w + x;
+      const blur = (src[p - 1] + src[p + 1] + src[p - w] + src[p + w]) / 4;
+      gray[p] = Math.max(0, Math.min(255, src[p] + 0.6 * (src[p] - blur)));
+    }
+  }
+  if (binarize) {
+    // סף אדפטיבי: ממוצע מקומי בחלון באמצעות תמונה אינטגרלית
+    const integral = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) {
+      let rowSum = 0;
+      for (let x = 0; x < w; x++) {
+        rowSum += gray[y * w + x];
+        integral[(y + 1) * (w + 1) + x + 1] = integral[y * (w + 1) + x + 1] + rowSum;
+      }
+    }
+    const win = 31, half = win >> 1, C = 12;
+    const out = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - half), y1 = Math.min(h, y + half + 1);
+      for (let x = 0; x < w; x++) {
+        const x0 = Math.max(0, x - half), x1 = Math.min(w, x + half + 1);
+        const sum = integral[y1 * (w + 1) + x1] - integral[y0 * (w + 1) + x1]
+                  - integral[y1 * (w + 1) + x0] + integral[y0 * (w + 1) + x0];
+        const mean = sum / ((x1 - x0) * (y1 - y0));
+        out[y * w + x] = gray[y * w + x] < mean - C ? 0 : 255;
+      }
+    }
+    gray.set(out);
+  }
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+    d[i] = d[i + 1] = d[i + 2] = gray[p];
+    d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
+async function ocrOnce(image, psm, onProgress) {
+  const worker = await Tesseract.createWorker("heb+eng", 1, {
+    logger: m => {
+      if (m.status === "recognizing text" && onProgress) onProgress(m.progress);
+    }
+  });
+  try {
+    await worker.setParameters({
+      tessedit_pageseg_mode: String(psm),
+      preserve_interword_spaces: "1"
+    });
+    const result = await worker.recognize(image);
+    return result.data.text || "";
+  } finally {
+    await worker.terminate();
+  }
+}
+
 async function scanReceipt(file) {
   const status = $("ocr-status");
   status.classList.remove("hidden");
-  $("ocr-text").textContent = "קורא את הקבלה… זה יכול לקחת כמה שניות";
+  $("ocr-text").textContent = "מכין את התמונה וקורא את הקבלה… זה יכול לקחת כמה שניות";
   $("ocr-bar").style.width = "5%";
   try {
-    const result = await Tesseract.recognize(file, "heb+eng", {
-      logger: m => {
-        if (m.status === "recognizing text") {
-          $("ocr-bar").style.width = Math.round(10 + m.progress * 90) + "%";
-        }
-      }
-    });
-    const found = parseReceipt(result.data.text || "");
-    if (!found.length) {
-      alert("לא הצלחתי לקרוא פריטים מהתמונה. אפשר לנסות תמונה ברורה יותר, או להזין פריטים ידנית.");
+    const setBar = (base, span) => p => {
+      $("ocr-bar").style.width = Math.round(base + p * span) + "%";
+    };
+    // ניסיון 1: אפור + ניגודיות + חידוד, psm 6 (גוש טקסט אחיד — מתאים לקבלה)
+    const img1 = await preprocessImage(file, false);
+    const text1 = await ocrOnce(img1, 6, setBar(5, 45));
+    let bestText = text1, best = parseReceipt(text1);
+    // ניסיון 2 רק אם התוצאה דלה: בינאריזציה אדפטיבית + psm 4 (עמודות)
+    if (best.length < 3) {
+      $("ocr-text").textContent = "הקריאה הראשונה לא הייתה ברורה, מנסה שוב אחרת…";
+      const img2 = await preprocessImage(file, true);
+      const text2 = await ocrOnce(img2, 4, setBar(50, 45));
+      const items2 = parseReceipt(text2);
+      if (items2.length > best.length) { best = items2; bestText = text2; }
+    }
+    lastOcrText = bestText;
+    if (best.length < 2) {
+      editing = true;
+      $("edit-area").classList.remove("hidden");
+      render();
+      alert("לא הצלחתי לקרוא את הקבלה בבירור, אז לא הוספתי פריטים כדי לא להכניס שטויות. " +
+            "נסו לצלם ישר מלמעלה, באור טוב, כשהקבלה ממלאת את המסך — או הזינו פריטים ידנית. " +
+            "בתחתית מסך העריכה אפשר לראות מה הקריאה כן הצליחה לקרוא.");
     } else {
-      meal.items = meal.items.concat(found);
+      meal.items = meal.items.concat(best);
       await persist();
       editing = true;
       $("edit-area").classList.remove("hidden");
       render();
-      alert("נמצאו " + found.length + " פריטים. בדקו ותקנו בעריכה אם צריך.");
+      alert("נמצאו " + best.length + " פריטים. בדקו ותקנו בעריכה אם צריך.");
     }
   } catch (e) {
-    alert("קריאת הקבלה נכשלה. אפשר להזין פריטים ידנית.");
+    alert("קריאת הקבלה נכשלה. אפשר לנסות שוב או להזין פריטים ידנית.");
   } finally {
     status.classList.add("hidden");
   }
