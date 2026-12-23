@@ -628,13 +628,15 @@ async function ocrOnce(image, psm, onProgress) {
   }
 }
 
-function geminiKey() {
-  let k = localStorage.getItem("gemini_key") || "";
-  if (!k) {
-    k = (prompt("הדביקו את מפתח ה-Gemini החינמי (נשמר רק במכשיר הזה):") || "").trim();
-    if (k) localStorage.setItem("gemini_key", k);
-  }
-  return k;
+let cachedGeminiKey = "";
+async function geminiKey() {
+  if (cachedGeminiKey) return cachedGeminiKey;
+  try {
+    const snap = await db.collection("config").doc("gemini").get();
+    if (snap.exists && snap.data().key) cachedGeminiKey = snap.data().key;
+  } catch (e) {}
+  if (!cachedGeminiKey) cachedGeminiKey = localStorage.getItem("gemini_key") || "";
+  return cachedGeminiKey;
 }
 async function fileToBase64(file) {
   const bmp = await createImageBitmap(file);
@@ -650,7 +652,7 @@ async function geminiScan(file) {
   const prompt = "זו קבלה ממסעדה בישראל. חלץ את כל פריטי האוכל והשתייה עם הכמות והמחיר הכולל של השורה בשקלים. " +
     "התעלם מסה\"כ, מע\"מ, טיפ, הנחות, תאריך ופרטי העסק. החזר JSON בלבד בפורמט: " +
     "{\"items\":[{\"name\":\"שם הפריט בעברית\",\"qty\":1,\"price\":0.0}]}";
-  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + geminiKey(), {
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + (await geminiKey()), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
