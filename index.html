@@ -295,7 +295,8 @@ function rememberMeal() {
 }
 function renderHistory() {
   const h = mealHistory();
-  $("history-area").classList.toggle("hidden", !h.length);
+  $("history-area").classList.remove("hidden");
+  if (!h.length) { $("history-list").innerHTML = '<p class="muted">עוד אין ארוחות קודמות במכשיר הזה.</p>'; return; }
   const box = $("history-list");
   box.innerHTML = "";
   h.forEach(x => {
