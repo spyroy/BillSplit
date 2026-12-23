@@ -660,7 +660,7 @@ async function geminiScan(file) {
       generationConfig: { responseMimeType: "application/json", temperature: 0 }
     })
   });
-  if (!res.ok) throw new Error("gemini " + res.status);
+  if (!res.ok) { const t = await res.text(); lastOcrText = "שגיאת Gemini " + res.status + ": " + t.slice(0, 500); throw new Error(lastOcrText); }
   const data = await res.json();
   const text = data.candidates[0].content.parts.map(p => p.text || "").join("");
   lastOcrText = text;
@@ -676,13 +676,13 @@ async function scanReceipt(file) {
   $("ocr-bar").style.width = "40%";
   try {
     let best = [];
-    try { best = await geminiScan(file); } catch (e) { best = []; }
+    try { best = await geminiScan(file); } catch (e) { best = []; lastOcrText = (lastOcrText || "") + "\n" + e.message; }
     $("ocr-bar").style.width = "90%";
     if (best.length < 1) {
       editing = true;
       $("edit-area").classList.remove("hidden");
       render();
-      alert("לא הצלחתי לקרוא את הקבלה. נסו לצלם ישר מלמעלה באור טוב, או הזינו פריטים ידנית.");
+      alert("לא הצלחתי לקרוא את הקבלה. נסו לצלם ישר מלמעלה באור טוב, או הזינו פריטים ידנית.\n\nפרטי שגיאה: " + (lastOcrText || "אין"));
     } else {
       meal.items = meal.items.concat(best);
       await persist();
