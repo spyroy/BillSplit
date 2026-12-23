@@ -628,35 +628,59 @@ async function ocrOnce(image, psm, onProgress) {
   }
 }
 
+function geminiKey() {
+  let k = localStorage.getItem("gemini_key") || "";
+  if (!k) {
+    k = (prompt("הדביקו את מפתח ה-Gemini החינמי (נשמר רק במכשיר הזה):") || "").trim();
+    if (k) localStorage.setItem("gemini_key", k);
+  }
+  return k;
+}
+async function fileToBase64(file) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext("2d").drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+}
+async function geminiScan(file) {
+  const b64 = await fileToBase64(file);
+  const prompt = "זו קבלה ממסעדה בישראל. חלץ את כל פריטי האוכל והשתייה עם הכמות והמחיר הכולל של השורה בשקלים. " +
+    "התעלם מסה\"כ, מע\"מ, טיפ, הנחות, תאריך ופרטי העסק. החזר JSON בלבד בפורמט: " +
+    "{\"items\":[{\"name\":\"שם הפריט בעברית\",\"qty\":1,\"price\":0.0}]}";
+  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" + geminiKey(), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: "image/jpeg", data: b64 } }] }],
+      generationConfig: { responseMimeType: "application/json", temperature: 0 }
+    })
+  });
+  if (!res.ok) throw new Error("gemini " + res.status);
+  const data = await res.json();
+  const text = data.candidates[0].content.parts.map(p => p.text || "").join("");
+  lastOcrText = text;
+  const parsed = JSON.parse(text);
+  return (parsed.items || [])
+    .filter(it => it && it.name && Number(it.price) > 0)
+    .map(it => ({ id: uid(), name: String(it.name).trim(), qty: Math.max(1, parseInt(it.qty) || 1), price: Number(it.price) }));
+}
 async function scanReceipt(file) {
   const status = $("ocr-status");
   status.classList.remove("hidden");
-  $("ocr-text").textContent = "מכין את התמונה וקורא את הקבלה… זה יכול לקחת כמה שניות";
-  $("ocr-bar").style.width = "5%";
+  $("ocr-text").textContent = "קורא את הקבלה…";
+  $("ocr-bar").style.width = "40%";
   try {
-    const setBar = (base, span) => p => {
-      $("ocr-bar").style.width = Math.round(base + p * span) + "%";
-    };
-    // ניסיון 1: אפור + ניגודיות + חידוד, psm 6 (גוש טקסט אחיד — מתאים לקבלה)
-    const img1 = await preprocessImage(file, false);
-    const text1 = await ocrOnce(img1, 6, setBar(5, 45));
-    let bestText = text1, best = parseReceipt(text1);
-    // ניסיון 2 רק אם התוצאה דלה: בינאריזציה אדפטיבית + psm 4 (עמודות)
-    if (best.length < 3) {
-      $("ocr-text").textContent = "הקריאה הראשונה לא הייתה ברורה, מנסה שוב אחרת…";
-      const img2 = await preprocessImage(file, true);
-      const text2 = await ocrOnce(img2, 4, setBar(50, 45));
-      const items2 = parseReceipt(text2);
-      if (items2.length > best.length) { best = items2; bestText = text2; }
-    }
-    lastOcrText = bestText;
-    if (best.length < 2) {
+    let best = [];
+    try { best = await geminiScan(file); } catch (e) { best = []; }
+    $("ocr-bar").style.width = "90%";
+    if (best.length < 1) {
       editing = true;
       $("edit-area").classList.remove("hidden");
       render();
-      alert("לא הצלחתי לקרוא את הקבלה בבירור, אז לא הוספתי פריטים כדי לא להכניס שטויות. " +
-            "נסו לצלם ישר מלמעלה, באור טוב, כשהקבלה ממלאת את המסך — או הזינו פריטים ידנית. " +
-            "בתחתית מסך העריכה אפשר לראות מה הקריאה כן הצליחה לקרוא.");
+      alert("לא הצלחתי לקרוא את הקבלה. נסו לצלם ישר מלמעלה באור טוב, או הזינו פריטים ידנית.");
     } else {
       meal.items = meal.items.concat(best);
       await persist();
