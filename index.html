@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>חילוק חשבון — מחלקים את החשבון בלי לריב</title>
+<meta name="description" content="מצלמים קבלה, משתפים קישור, כל סועד מסמן מה הזמין — והאפליקציה מחשבת כמה כל אחד משלם, כולל טיפ.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#e8eaed; --card:#f7f8f9; --sub:#ffffff; --text:#14181d; --muted:#5d6874;
+  --border:#d3d8de; --accent:#d97706; --accent-soft:#fef3c7; --green:#16a34a;
+  --red:#dc2626; --radius:24px;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#101418; --card:#171d24; --sub:#1e262f; --text:#f2f4f6; --muted:#8b96a3;
+    --border:#2a333e; --accent:#ffb020; --accent-soft:#3a2c07; --green:#22c55e; --red:#ef4444; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);
+  font-family:"Heebo",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;}
+.wrap{max-width:640px;margin:0 auto;padding:16px 16px 48px}
+header{text-align:center;padding:20px 0 8px}
+header h1{margin:0;font-size:34px;font-weight:800}
+header p{margin:6px 0 0;color:var(--muted)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);
+  padding:18px;margin:14px 0;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.card h2{margin:0 0 12px;font-size:20px}
+.banner{background:var(--accent-soft);border:1px solid var(--accent);border-radius:16px;
+  padding:12px 14px;margin:14px 0;font-size:15px}
+button{font-family:inherit;cursor:pointer;border:none;border-radius:999px;
+  padding:12px 20px;font-size:16px;font-weight:700;background:var(--sub);
+  color:var(--text);border:1px solid var(--border)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent);width:100%;
+  padding:16px;font-size:18px}
+@media (prefers-color-scheme: dark){button.primary{color:#1a1200}}
+button:disabled{opacity:.5;cursor:wait}
+input[type=text],input[type=number]{font-family:inherit;font-size:16px;padding:12px 14px;
+  border:1px solid var(--border);border-radius:14px;background:var(--sub);color:var(--text);width:100%}
+.row{display:flex;gap:10px;align-items:center}
+.row>*{flex:1}
+.row .shrink{flex:0 0 auto}
+.big-code{font-size:36px;font-weight:800;letter-spacing:4px;text-align:center;direction:ltr}
+#qr{display:flex;justify-content:center;margin:12px 0}
+#qr img,#qr canvas{background:#fff;padding:8px;border-radius:12px}
+.share-link{direction:ltr;text-align:left;font-size:13px;word-break:break-all;color:var(--muted)}
+.item{display:flex;gap:10px;align-items:center;background:var(--sub);
+  border:1px solid var(--border);border-radius:16px;padding:12px;margin:8px 0}
+.item .name{flex:1;font-weight:600}
+.item .price{font-weight:800;white-space:nowrap}
+.item .who{font-size:13px;color:var(--muted)}
+.item.unclaimed{border-color:var(--red)}
+.check{width:34px;height:34px;border-radius:50%;flex:0 0 auto;padding:0;font-size:18px;
+  display:flex;align-items:center;justify-content:center}
+.check.on{background:var(--green);color:#fff;border-color:var(--green)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.chip{padding:8px 16px}
+.chip.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+@media (prefers-color-scheme: dark){.chip.on{color:#1a1200}}
+.diner{display:flex;justify-content:space-between;align-items:center;background:var(--sub);
+  border:1px solid var(--border);border-radius:16px;padding:12px 14px;margin:8px 0}
+.diner .sum{font-size:20px;font-weight:800}
+.diner.me{border-color:var(--accent)}
+.warn{color:var(--red);font-weight:700}
+.muted{color:var(--muted);font-size:14px}
+.total-line{display:flex;justify-content:space-between;font-size:18px;font-weight:800;
+  border-top:1px solid var(--border);padding-top:12px;margin-top:12px}
+.edit-grid{display:grid;grid-template-columns:1fr 64px 90px 40px;gap:8px;margin:8px 0;align-items:center}
+.edit-grid button{padding:8px}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.hidden{display:none}
+.progress{height:8px;background:var(--border);border-radius:99px;overflow:hidden;margin:10px 0}
+.progress>div{height:100%;background:var(--accent);width:0;transition:width .3s}
+footer{text-align:center;color:var(--muted);font-size:13px;margin-top:24px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>🧾 חילוק חשבון</h1>
+  <p>מצלמים קבלה, משתפים קישור, כל אחד מסמן מה הזמין — ויודעים כמה כל אחד משלם.</p>
+</header>
+
+<div id="setup-banner" class="banner hidden">
+  <b>מצב הדגמה מקומי:</b> החיבור ל־Firebase עדיין לא הוגדר, אז הארוחה נשמרת רק במכשיר הזה
+  ולא מתעדכנת אצל סועדים אחרים. אפשר לנסות את כל הזרימה. להפעלה מלאה — ראו את קובץ ה־README.
+</div>
+
+<!-- מסך פתיחה -->
+<section id="home" class="card">
+  <h2>ארוחה חדשה</h2>
+  <button class="primary" id="btn-create">🍽️ צור ארוחה ושתף עם הסועדים</button>
+  <p class="muted" style="text-align:center;margin:16px 0 8px">— או הצטרף לארוחה קיימת —</p>
+  <div class="row">
+    <input type="text" id="join-code" placeholder="קוד ארוחה, למשל K7P2QX" style="text-transform:uppercase;text-align:center;letter-spacing:2px">
+    <button class="shrink" id="btn-join">הצטרף</button>
+  </div>
+</section>
+
+<!-- מסך ארוחה -->
+<main id="meal" class="hidden">
+  <section class="card">
+    <h2>שתפו את הארוחה</h2>
+    <div class="big-code" id="meal-code"></div>
+    <div id="qr"></div>
+    <p class="share-link" id="share-link"></p>
+    <div class="row">
+      <button id="btn-copy">📋 העתק קישור</button>
+      <button id="btn-share">📤 שתף</button>
+    </div>
+    <p class="muted">כל סועד פותח את הקישור או סורק את הקוד, כותב שם ובוחר מה הוא הזמין. הכול מתעדכן אצל כולם בזמן אמת.</p>
+  </section>
+
+  <section class="card">
+    <h2>מי אתה?</h2>
+    <div class="row">
+      <input type="text" id="my-name" placeholder="השם שלך">
+      <button class="shrink" id="btn-add-me">זה אני</button>
+    </div>
+    <div class="chips" id="diner-chips"></div>
+  </section>
+
+  <section class="card">
+    <h2>הקבלה</h2>
+    <input type="file" id="receipt-file" accept="image/*" capture="environment" class="hidden">
+    <button class="primary" id="btn-scan">📷 צלם / העלה קבלה</button>
+    <div id="ocr-status" class="hidden">
+      <p class="muted" id="ocr-text">קורא את הקבלה…</p>
+      <div class="progress"><div id="ocr-bar"></div></div>
+    </div>
+    <div id="items"></div>
+    <p id="unclaimed-warn" class="warn hidden"></p>
+    <div class="row" style="margin-top:10px">
+      <button id="btn-edit-items">✏️ ערוך פריטים</button>
+      <button id="btn-add-item">➕ הוסף פריט ידנית</button>
+    </div>
+    <div id="edit-area" class="hidden"></div>
+  </section>
+
+  <section class="card">
+    <h2>טיפ</h2>
+    <div class="chips" id="tip-chips"></div>
+    <input type="range" id="tip-range" min="0" max="30" step="1" value="12">
+    <div class="row">
+      <span class="muted shrink">אחוז מדויק:</span>
+      <input type="number" id="tip-num" min="0" max="100" step="0.5" value="12">
+      <span class="shrink" style="font-weight:800">%</span>
+    </div>
+    <p class="muted">הטיפ מתחלק בין הסועדים ביחס למה שכל אחד הזמין.</p>
+  </section>
+
+  <section class="card">
+    <h2>כמה כל אחד משלם</h2>
+    <div id="summary"></div>
+    <div class="total-line"><span>סה״כ כולל טיפ</span><span id="grand-total"></span></div>
+  </section>
+
+  <button id="btn-new-meal" style="width:100%">ארוחה חדשה</button>
+</main>
+
+<footer>© 2026 מתן גרינברג · כל הזכויות שמורות</footer>
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script>
+"use strict";
+/* ============================================================
+   הגדרות Firebase — הדביקו כאן את הקונפיג מהפרויקט שלכם.
+   הוראות מלאות בקובץ README.md.
+   כל עוד הערכים הם placeholders, האתר עובד במצב הדגמה מקומי.
+   ============================================================ */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyBv4t5YjbfVNkPSl3vlz6Xp7l8Y1dZBJ8U",
+  authDomain: "billsplit-2a800.firebaseapp.com",
+  projectId: "billsplit-2a800",
+  storageBucket: "billsplit-2a800.firebasestorage.app",
+  messagingSenderId: "477048922857",
+  appId: "1:477048922857:web:a8e14cd6c158e42c594678"
+};
+const FIREBASE_READY = !FIREBASE_CONFIG.apiKey.startsWith("YOUR_");
+
+let db = null;
+if (FIREBASE_READY) {
+  firebase.initializeApp(FIREBASE_CONFIG);
+  db = firebase.firestore();
+} else {
+  document.getElementById("setup-banner").classList.remove("hidden");
+}
+
+const $ = id => document.getElementById(id);
+const uid = () => Math.random().toString(36).slice(2, 10);
+const money = n => "₪" + (Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, "");
+const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const newCode = () => Array.from({length: 6}, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join("");
+
+let meal = null;        // {code, items:[], diners:[], selections:{}, tip:12}
+let myDinerId = null;
+let unsubscribe = null;
+let editing = false;
+
+/* ---------- אחסון: Firestore או מקומי ---------- */
+function localMeals() {
+  try { return JSON.parse(localStorage.getItem("bill-split-meals") || "{}"); }
+  catch (e) { return {}; }
+}
+function saveLocal() {
+  const all = localMeals();
+  all[meal.code] = meal;
+  localStorage.setItem("bill-split-meals", JSON.stringify(all));
+}
+async function persist() {
+  if (!meal) return;
+  if (db) {
+    await db.collection("meals").doc(meal.code).set(meal);
+  } else {
+    saveLocal();
+    render();
+  }
+}
+function subscribe(code) {
+  if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+  if (db) {
+    unsubscribe = db.collection("meals").doc(code).onSnapshot(doc => {
+      if (doc.exists) { meal = doc.data(); render(); }
+    }, err => alert("שגיאת חיבור: " + err.message));
+  }
+}
+async function loadMeal(code) {
+  code = code.trim().toUpperCase();
+  if (!code) return;
+  if (db) {
+    const doc = await db.collection("meals").doc(code).get();
+    if (!doc.exists) { alert("לא נמצאה ארוחה עם הקוד " + code); return; }
+    meal = doc.data();
+    subscribe(code);
+  } else {
+    meal = localMeals()[code];
+    if (!meal) { alert("לא נמצאה ארוחה עם הקוד " + code + " במכשיר הזה (מצב הדגמה מקומי)."); return; }
+  }
+  myDinerId = localStorage.getItem("bill-split-me-" + code) || null;
+  history.replaceState(null, "", "?meal=" + code);
+  showMeal();
+}
+async function createMeal() {
+  const code = newCode();
+  meal = { code, items: [], diners: [], selections: {}, tip: 12, createdAt: Date.now() };
+  myDinerId = null;
+  await persist();
+  subscribe(code);
+  history.replaceState(null, "", "?meal=" + code);
+  showMeal();
+}
+
+/* ---------- חישוב ---------- */
+function computeShares(m) {
+  const subtotal = {};
+  m.diners.forEach(d => subtotal[d.id] = 0);
+  let claimedTotal = 0, itemsTotal = 0;
+  const unclaimed = [];
+  m.items.forEach(item => {
+    itemsTotal += item.price;
+    const who = (m.selections[item.id] || []).filter(id => id in subtotal);
+    if (!who.length) { unclaimed.push(item); return; }
+    claimedTotal += item.price;
+    who.forEach(id => subtotal[id] += item.price / who.length);
+  });
+  const tipRate = (m.tip || 0) / 100;
+  const result = {};
+  m.diners.forEach(d => {
+    const base = subtotal[d.id];
+    result[d.id] = { base, tip: base * tipRate, total: base * (1 + tipRate) };
+  });
+  return { perDiner: result, itemsTotal, claimedTotal, unclaimed,
+           grandTotal: claimedTotal * (1 + tipRate) };
+}
+
+/* ---------- תצוגה ---------- */
+function showMeal() {
+  $("home").classList.add("hidden");
+  $("meal").classList.remove("hidden");
+  render();
+}
+function shareUrl() {
+  return location.origin + location.pathname + "?meal=" + meal.code;
+}
+function render() {
+  if (!meal) return;
+  $("meal-code").textContent = meal.code;
+  $("share-link").textContent = shareUrl();
+  const qrBox = $("qr");
+  qrBox.innerHTML = "";
+  try { new QRCode(qrBox, { text: shareUrl(), width: 160, height: 160 }); }
+  catch (e) { qrBox.textContent = ""; }
+
+  // סועדים
+  const chips = $("diner-chips");
+  chips.innerHTML = "";
+  meal.diners.forEach(d => {
+    const b = document.createElement("button");
+    b.className = "chip" + (d.id === myDinerId ? " on" : "");
+    b.textContent = d.name;
+    b.onclick = () => setMe(d.id);
+    chips.appendChild(b);
+  });
+
+  // פריטים
+  const box = $("items");
+  box.innerHTML = "";
+  if (!meal.items.length) {
+    box.innerHTML = '<p class="muted">עוד אין פריטים. צלמו את הקבלה או הוסיפו פריט ידנית.</p>';
+  }
+  meal.items.forEach(item => {
+    const who = meal.selections[item.id] || [];
+    const names = who.map(id => (meal.diners.find(d => d.id === id) || {}).name).filter(Boolean);
+    const div = document.createElement("div");
+    div.className = "item" + (who.length ? "" : " unclaimed");
+    const check = document.createElement("button");
+    check.className = "check" + (myDinerId && who.includes(myDinerId) ? " on" : "");
+    check.textContent = myDinerId && who.includes(myDinerId) ? "✓" : "";
+    check.title = "סמן שהזמנתי את זה";
+    check.onclick = () => toggleItem(item.id);
+    const mid = document.createElement("div");
+    mid.className = "name";
+    mid.innerHTML = "";
+    const title = document.createElement("div");
+    title.textContent = item.name + (item.qty > 1 ? " ×" + item.qty : "");
+    const whoLine = document.createElement("div");
+    whoLine.className = "who";
+    whoLine.textContent = names.length
+      ? names.join(", ") + (names.length > 1 ? " · " + money(item.price / names.length) + " לאחד" : "")
+      : "אף אחד לא סימן";
+    mid.append(title, whoLine);
+    const price = document.createElement("div");
+    price.className = "price";
+    price.textContent = money(item.price);
+    div.append(check, mid, price);
+    box.appendChild(div);
+  });
+
+  const calc = computeShares(meal);
+  const warn = $("unclaimed-warn");
+  if (calc.unclaimed.length && meal.items.length) {
+    warn.textContent = "⚠️ " + calc.unclaimed.length + " פריטים לא סומנו (" +
+      money(calc.itemsTotal - calc.claimedTotal) + ") — הם לא כלולים בסיכום.";
+    warn.classList.remove("hidden");
+  } else warn.classList.add("hidden");
+
+  // טיפ
+  const tipChips = $("tip-chips");
+  tipChips.innerHTML = "";
+  [0, 10, 12, 15, 20].forEach(p => {
+    const b = document.createElement("button");
+    b.className = "chip" + (meal.tip === p ? " on" : "");
+    b.textContent = p + "%";
+    b.onclick = () => setTip(p);
+    tipChips.appendChild(b);
+  });
+  $("tip-range").value = Math.min(30, meal.tip);
+  if (document.activeElement !== $("tip-num")) $("tip-num").value = meal.tip;
+
+  // סיכום
+  const sum = $("summary");
+  sum.innerHTML = "";
+  if (!meal.diners.length) sum.innerHTML = '<p class="muted">הוסיפו את עצמכם כסועדים כדי לראות סיכום.</p>';
+  meal.diners.forEach(d => {
+    const r = calc.perDiner[d.id];
+    const div = document.createElement("div");
+    div.className = "diner" + (d.id === myDinerId ? " me" : "");
+    const left = document.createElement("div");
+    const nm = document.createElement("div");
+    nm.style.fontWeight = "700";
+    nm.textContent = d.name + (d.id === myDinerId ? " (אני)" : "");
+    const detail = document.createElement("div");
+    detail.className = "muted";
+    detail.textContent = money(r.base) + " + טיפ " + money(r.tip);
+    left.append(nm, detail);
+    const total = document.createElement("div");
+    total.className = "sum";
+    total.textContent = money(r.total);
+    div.append(left, total);
+    sum.appendChild(div);
+  });
+  $("grand-total").textContent = money(calc.grandTotal);
+  if (editing) renderEditor();
+}
+
+/* ---------- פעולות ---------- */
+function setMe(id) {
+  myDinerId = id;
+  localStorage.setItem("bill-split-me-" + meal.code, id);
+  render();
+}
+async function addMe() {
+  const name = $("my-name").value.trim();
+  if (!name) { alert("כתבו שם קודם"); return; }
+  const existing = meal.diners.find(d => d.name === name);
+  if (existing) { setMe(existing.id); return; }
+  const diner = { id: uid(), name };
+  meal.diners.push(diner);
+  $("my-name").value = "";
+  await persist();
+  setMe(diner.id);
+}
+async function toggleItem(itemId) {
+  if (!myDinerId) { alert("קודם הוסיפו את עצמכם כסועדים למעלה"); return; }
+  const who = meal.selections[itemId] || (meal.selections[itemId] = []);
+  const i = who.indexOf(myDinerId);
+  if (i >= 0) who.splice(i, 1); else who.push(myDinerId);
+  await persist();
+  render();
+}
+let tipTimer = null;
+function setTip(p) {
+  meal.tip = Math.max(0, Math.min(100, Number(p) || 0));
+  render();
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(persist, 250);
+}
+
+/* ---------- עריכת פריטים ---------- */
+function renderEditor() {
+  const area = $("edit-area");
+  area.innerHTML = "";
+  meal.items.forEach(item => {
+    const row = document.createElement("div");
+    row.className = "edit-grid";
+    const name = document.createElement("input");
+    name.type = "text"; name.value = item.name; name.placeholder = "שם הפריט";
+    name.onchange = async () => { item.name = name.value; await persist(); render(); };
+    const qty = document.createElement("input");
+    qty.type = "number"; qty.value = item.qty || 1; qty.min = 1; qty.title = "כמות";
+    qty.onchange = async () => { item.qty = Math.max(1, Number(qty.value) || 1); await persist(); render(); };
+    const price = document.createElement("input");
+    price.type = "number"; price.value = item.price; price.min = 0; price.step = "0.01"; price.title = "מחיר כולל לשורה";
+    price.onchange = async () => { item.price = Math.max(0, Number(price.value) || 0); await persist(); render(); };
+    const del = document.createElement("button");
+    del.textContent = "🗑";
+    del.onclick = async () => {
+      meal.items = meal.items.filter(i => i.id !== item.id);
+      delete meal.selections[item.id];
+      await persist(); render();
+    };
+    row.append(name, qty, price, del);
+    area.appendChild(row);
+  });
+  const note = document.createElement("p");
+  note.className = "muted";
+  note.textContent = "המחיר הוא הסכום הכולל של השורה בקבלה.";
+  area.appendChild(note);
+}
+async function addItem(name, qty, price) {
+  meal.items.push({ id: uid(), name: name || "פריט", qty: qty || 1, price: price || 0 });
+  await persist();
+  render();
+}
+
+/* ---------- OCR וניתוח קבלה ---------- */
+const SKIP_LINE = /(סה.?כ|סך|total|מע.?מ|vat|טיפ|tip|מזומן|אשראי|עודף|שולם|לתשלום|חשבונית|קבלה|טלפון|תודה|שולחן|מלצר)/i;
+function parseReceipt(text) {
+  const items = [];
+  text.split(/\r?\n/).forEach(raw => {
+    const line = raw.replace(/[₪$]/g, " ").replace(/\s+/g, " ").trim();
+    if (line.length < 2 || SKIP_LINE.test(line)) return;
+    const numbers = line.match(/\d+(?:[.,]\d{1,2})?/g);
+    if (!numbers) return;
+    const price = parseFloat(numbers[numbers.length - 1].replace(",", "."));
+    if (!(price > 0) || price > 100000) return;
+    let qty = 1;
+    const qtyMatch = line.match(/(?:^|\s)(\d{1,2})\s*[xX×]\s*/) || line.match(/[xX×]\s*(\d{1,2})(?:\s|$)/);
+    if (qtyMatch) qty = Math.max(1, parseInt(qtyMatch[1], 10) || 1);
+    let name = line
+      .replace(/\d+(?:[.,]\d{1,2})?\s*$/, "")
+      .replace(/(?:^|\s)\d{1,2}\s*[xX×]\s*/, " ")
+      .replace(/[xX×]\s*\d{1,2}(?:\s|$)/, " ")
+      .replace(/^[\d\s.\-–—:]+/, "")
+      .trim();
+    if (!name || !/[א-תA-Za-z]/.test(name)) return;
+    items.push({ id: uid(), name, qty, price });
+  });
+  return items;
+}
+async function scanReceipt(file) {
+  const status = $("ocr-status");
+  status.classList.remove("hidden");
+  $("ocr-text").textContent = "קורא את הקבלה… זה יכול לקחת כמה שניות";
+  $("ocr-bar").style.width = "5%";
+  try {
+    const result = await Tesseract.recognize(file, "heb+eng", {
+      logger: m => {
+        if (m.status === "recognizing text") {
+          $("ocr-bar").style.width = Math.round(10 + m.progress * 90) + "%";
+        }
+      }
+    });
+    const found = parseReceipt(result.data.text || "");
+    if (!found.length) {
+      alert("לא הצלחתי לקרוא פריטים מהתמונה. אפשר לנסות תמונה ברורה יותר, או להזין פריטים ידנית.");
+    } else {
+      meal.items = meal.items.concat(found);
+      await persist();
+      editing = true;
+      $("edit-area").classList.remove("hidden");
+      render();
+      alert("נמצאו " + found.length + " פריטים. בדקו ותקנו בעריכה אם צריך.");
+    }
+  } catch (e) {
+    alert("קריאת הקבלה נכשלה. אפשר להזין פריטים ידנית.");
+  } finally {
+    status.classList.add("hidden");
+  }
+}
+
+/* ---------- אירועים ---------- */
+$("btn-create").onclick = createMeal;
+$("btn-join").onclick = () => loadMeal($("join-code").value);
+$("join-code").addEventListener("keydown", e => { if (e.key === "Enter") loadMeal(e.target.value); });
+$("btn-add-me").onclick = addMe;
+$("my-name").addEventListener("keydown", e => { if (e.key === "Enter") addMe(); });
+$("btn-copy").onclick = async () => {
+  try { await navigator.clipboard.writeText(shareUrl()); alert("הקישור הועתק"); }
+  catch (e) { prompt("העתיקו את הקישור:", shareUrl()); }
+};
+$("btn-share").onclick = async () => {
+  const data = { title: "חילוק חשבון", text: "בואו נחלק את החשבון — סמנו מה הזמנתם:", url: shareUrl() };
+  if (navigator.share) { try { await navigator.share(data); } catch (e) {} }
+  else $("btn-copy").click();
+};
+$("btn-scan").onclick = () => $("receipt-file").click();
+$("receipt-file").onchange = e => {
+  if (e.target.files[0]) scanReceipt(e.target.files[0]);
+  e.target.value = "";
+};
+$("btn-edit-items").onclick = () => {
+  editing = !editing;
+  $("edit-area").classList.toggle("hidden", !editing);
+  if (editing) renderEditor();
+};
+$("btn-add-item").onclick = async () => {
+  await addItem("פריט חדש", 1, 0);
+  editing = true;
+  $("edit-area").classList.remove("hidden");
+  render();
+};
+$("tip-range").oninput = e => setTip(e.target.value);
+$("tip-num").onchange = e => setTip(e.target.value);
+$("btn-new-meal").onclick = () => {
+  meal = null; myDinerId = null; editing = false;
+  if (unsubscribe) { unsubscribe(); unsubscribe = null; }
+  history.replaceState(null, "", location.pathname);
+  $("meal").classList.add("hidden");
+  $("home").classList.remove("hidden");
+};
+
+/* כניסה מקישור שיתוף */
+const startCode = new URLSearchParams(location.search).get("meal");
+if (startCode) loadMeal(startCode);
+</script>
+</body>
+</html>
