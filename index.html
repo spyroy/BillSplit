@@ -280,6 +280,8 @@ function computeShares(m) {
 
 /* ---------- תצוגה ---------- */
 function showMeal() {
+  editing = false;
+  $("edit-area").classList.add("hidden");
   $("home").classList.add("hidden");
   $("meal").classList.remove("hidden");
   render();
